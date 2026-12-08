@@ -5,6 +5,7 @@ import LanguageSelector from "./LanguageSelector";
 import Ranking from "./Ranking";
 import Loader from "./Loader";
 import Scoreboard from "./Scoreboard";
+import Turnstile, { TURNSTILE_SITE_KEY } from "./Turnstile";
 
 const GAME_KEY = "hangman:game";
 const STATS_KEY = "hangman:stats";
@@ -45,6 +46,7 @@ const Hangman = () => {
     const [rankingMessage, setRankingMessage] = useState("");
     const [language, setLanguage] = useState("ES");
     const [view, setView] = useState("home"); // home | ranking
+    const [pendingScore, setPendingScore] = useState(null);
 
     const PUBLIC_API_URL = import.meta.env.PUBLIC_API_URL;
 
@@ -163,10 +165,21 @@ const Hangman = () => {
         // Registrar la victoria en el ranking global. Se envía el token ganador
         // para que el servidor verifique que la partida es real.
         if (status === "WON" && name.trim() && token) {
-            fetch(`${PUBLIC_API_URL}/api/score`, {
+            if (TURNSTILE_SITE_KEY) {
+                // Se envía cuando el widget anti-spam entregue su token.
+                setPendingScore({ name: name.trim(), token });
+            } else {
+                submitScore(name.trim(), token, undefined);
+            }
+        }
+    }
+
+    function submitScore(playerName, gameToken, turnstileToken) {
+        setPendingScore(null);
+        fetch(`${PUBLIC_API_URL}/api/score`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: name.trim(), browserId, token }),
+                body: JSON.stringify({ name: playerName, browserId, token: gameToken, turnstileToken }),
             })
                 .then((response) => {
                     if (!response.ok) throw new Error("ranking failed");
@@ -175,7 +188,6 @@ const Hangman = () => {
                 .catch(() => {
                     setRankingMessage("No se pudo guardar la victoria en el ranking.");
                 });
-        }
     }
 
     const inGame = token && maskedWord;
@@ -218,6 +230,16 @@ const Hangman = () => {
                         <p className="ranking-msg" role="status">{rankingMessage}</p>
                     )}
                 </div>
+            )}
+
+            {pendingScore && (
+                <Turnstile
+                    onToken={(t) => submitScore(pendingScore.name, pendingScore.token, t)}
+                    onError={() => {
+                        setPendingScore(null);
+                        setRankingMessage("No se pudo verificar la victoria para el ranking.");
+                    }}
+                />
             )}
 
             {inGame && (
